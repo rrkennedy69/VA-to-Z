@@ -15,7 +15,7 @@ $('pull').onclick=async()=>{$('pull').disabled=true;say('Reading from VA.gov…'
     if(!r||!r.ok){say(r&&r.error==='not-logged-in'?'You don\'t seem to be logged in to VA.gov. Log in there, then try again.':'Could not read your VA.gov info. Make sure you are logged in, then try again.','err');return}
     last=r.data;await chrome.storage.local.set({vatozLast:last});
     const n=await sendToApp(last);
-    say('<span class="ok">✓ Got your VA data.</span><br>'+summary(last)+'<br><br>'+(n?'Sent to the VA to Z app ('+n+' tab'+(n>1?'s':'')+'). Switch to it to review and apply.':'No VA to Z tab is open. Open the app and it will pick this up, or download the file and use <b>Import VA data file</b>.'));
+    say('<span class="ok">✓ Got your VA data.</span><br>'+summary(last)+'<br><br>'+(n?'Sent to the VA to Z app ('+n+' tab'+(n>1?'s':'')+'). Switch to it to review and apply.':'No VA to Z tab is open. Open the app, go to <b>Tools → Sync VA Data</b>, and click <b>Get my last pull</b>. Or download the file and use <b>Import VA data file</b>.'));
     $('dl').style.display='block'}
   catch(e){say('Something went wrong: '+(e&&e.message||e),'err')}finally{$('pull').disabled=false}};
 $('dl').onclick=()=>{if(!last)return;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(last,null,2)],{type:'application/json'}));

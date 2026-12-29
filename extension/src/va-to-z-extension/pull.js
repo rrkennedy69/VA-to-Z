@@ -10,6 +10,7 @@ async function vatozPull(){
       log[path]=r.status;if(!r.ok)return null;return await r.json()}
     catch(e){log[path]='error: '+(e&&e.message||e);return null}}
   const pick=(...v)=>{for(const x of v)if(x!==undefined&&x!==null&&x!=='')return x;return ''};
+  const orNull=(...v)=>{const x=pick(...v);return x===''?null:x}; // for numbers: null means VA.gov did not send one
   const g=(o,p)=>p.split('.').reduce((a,k)=>a==null?a:a[k],o);
   const user=await get('/v0/user');
   if(!user||!g(user,'data.attributes')){return {ok:false,error:log['/v0/user']===401?'not-logged-in':'user-failed',log}}
@@ -29,11 +30,11 @@ async function vatozPull(){
   // ratings: prefer Lighthouse-backed /v0/rated_disabilities, fall back to the 526 endpoints
   let combined=null,conditions=[];
   const ra=g(rated,'data.attributes');
-  if(ra){combined=pick(ra.combinedDisabilityRating,null);
-    conditions=(ra.individualRatings||[]).map(x=>({name:pick(x.diagnosticText,x.diagnosticTypeName,x.name),dc:String(pick(x.diagnosticTypeCode,x.diagnosticCode,'')),hdc:String(pick(x.hyphDiagnosticTypeCode,'')),typeName:pick(x.diagnosticTypeName,''),percent:pick(x.ratingPercentage,x.ratingPercent,null),effective:pick(x.effectiveDate,''),endDate:pick(x.ratingEndDate,''),decision:pick(x.decision,x.decisionText,''),static:(x.staticInd===true||x.staticInd===false)?x.staticInd:(x.static_ind===true||x.static_ind===false)?x.static_ind:null}))}
+  if(ra){combined=orNull(ra.combinedDisabilityRating);
+    conditions=(ra.individualRatings||[]).map(x=>({name:pick(x.diagnosticText,x.diagnosticTypeName,x.name),dc:String(pick(x.diagnosticTypeCode,x.diagnosticCode,'')),hdc:String(pick(x.hyphDiagnosticTypeCode,'')),typeName:pick(x.diagnosticTypeName,''),percent:orNull(x.ratingPercentage,x.ratingPercent),effective:pick(x.effectiveDate,''),endDate:pick(x.ratingEndDate,''),decision:pick(x.decision,x.decisionText,''),static:(x.staticInd===true||x.staticInd===false)?x.staticInd:(x.static_ind===true||x.static_ind===false)?x.static_ind:null}))}
   const ra2=g(rated2,'data.attributes');
-  if(!conditions.length&&ra2)conditions=(ra2.ratedDisabilities||[]).map(x=>({name:pick(x.name),dc:String(pick(x.diagnosticCode,'')),percent:pick(x.ratingPercentage,null),effective:pick(x.effectiveDate,''),decision:pick(x.decisionText,x.decisionCode,''),static:(x.staticInd===true||x.staticInd===false)?x.staticInd:null}));
-  if(combined===null){const ri=g(ratingInfo,'data.attributes');if(ri)combined=pick(ri.userPercentOfDisability,null)}
+  if(!conditions.length&&ra2)conditions=(ra2.ratedDisabilities||[]).map(x=>({name:pick(x.name),dc:String(pick(x.diagnosticCode,'')),percent:orNull(x.ratingPercentage),effective:pick(x.effectiveDate,''),decision:pick(x.decisionText,x.decisionCode,''),static:(x.staticInd===true||x.staticInd===false)?x.staticInd:null}));
+  if(combined===null){const ri=g(ratingInfo,'data.attributes');if(ri)combined=orNull(ri.userPercentOfDisability)}
   const claimsArr=(g(claims,'data')||[]).map(c=>{const a=c.attributes||{};const pd=a.claimPhaseDates||{};return {id:String(c.id||''),type:pick(a.displayTitle,a.claimType,a.claimTypeCode),typeCode:pick(a.claimTypeCode,''),date:pick(a.claimDate,''),status:pick(a.status,''),phaseType:pick(pd.phaseType,pd.latestPhaseType,''),phaseChangeDate:pick(pd.phaseChangeDate,a.phaseChangeDate,''),closed:pick(a.closeDate,''),decisionLetterSent:!!a.decisionLetterSent,developmentLetterSent:!!a.developmentLetterSent,documentsNeeded:!!a.documentsNeeded}});
   const service=(g(svc,'data.attributes.serviceHistory')||[]).map(s=>({branch:pick(s.branchOfService),component:pick(s.personnelCategoryTypeCode),begin:pick(s.beginDate),end:pick(s.endDate),discharge:pick(s.characterOfDischargeCode),periodType:pick(s.periodOfServiceTypeText,s.serviceType)}));
   return {ok:true,data:{source:'va.gov',pulledAt:new Date().toISOString(),profile,ratings:{combined,conditions},claims:claimsArr,service,_endpoints:log}};
