@@ -127,7 +127,8 @@ function saveNow(){clearTimeout(saveT);try{renderWelcome()}catch(e){}if(!BOOTED)
 function welcomeName(){var p=S.profile&&S.profile.f||{},n=String(p.first||'').trim();if(!n){var v=S.vaData&&S.vaData.profile;n=String(v&&v.first||'').trim()}
   return n.toLowerCase().replace(/(^|[\s\-'’])([a-z])/g,function(m,a,b){return a+b.toUpperCase()})}
 function renderWelcome(){var el=$('welcome');if(!el)return;var n=welcomeName();el.hidden=!n;el.textContent=n?'Welcome, '+n:'';el.title=n?'Welcome, '+n:''}
-function save(){renderWelcome();clearTimeout(saveT);setInd('Saving…');saveT=setTimeout(saveNow,IS_POPUP?60:250)}
+var ADOPTING=false; // true while loading data another tab/window just saved: saving it again would make the tabs re-render each other forever
+function save(){if(ADOPTING)return;renderWelcome();clearTimeout(saveT);setInd('Saving…');saveT=setTimeout(saveNow,IS_POPUP?60:250)}
 async function boot(){DB=await idbOpen();var a=null,b=null;
   if(DB){try{var j=await idbGet('kv','state');if(j)a=JSON.parse(j)}catch(e){}}
   try{var l=localStorage.getItem(KEY);if(l)b=JSON.parse(l)}catch(e){}
@@ -166,7 +167,7 @@ document.addEventListener('visibilitychange',function(){if(document.visibilitySt
 window.addEventListener('pagehide',saveNow);
 
 /* ---------- tabs ---------- */
-function tab(t){if(t==='setup'){goTool('tools-setup');return}if(t==='calc'||t==='data')t='tools';S.tab=t;document.querySelectorAll('section').forEach(function(s){s.classList.toggle('on',s.id===t)});document.querySelectorAll('#nav button').forEach(function(b){b.classList.toggle('on',b.dataset.t===t)});if(t==='claims')renderClaims();if(t==='status')renderStatus();save();window.scrollTo(0,0)}
+function tab(t){if(t==='setup'){goTool('tools-setup');return}if(t==='calc'||t==='data')t='tools';S.tab=t;document.querySelectorAll('section').forEach(function(s){s.classList.toggle('on',s.id===t)});document.querySelectorAll('#nav button').forEach(function(b){b.classList.toggle('on',b.dataset.t===t)});if(t==='claims')renderClaims();if(t==='status')renderStatus();if(t==='docs')renderDocs();save();window.scrollTo(0,0)}
 $('getStarted').addEventListener('click',function(){goTool('tools-setup')});
 $('nav').addEventListener('click',function(e){if(e.target.dataset.t)tab(e.target.dataset.t)});
 function goTool(id){if(S.tab!=='tools')tab('tools');var el=$(id);if(!el)return;if(el.tagName==='DETAILS')el.open=true;setTimeout(function(){var y=el.getBoundingClientRect().top+window.scrollY-150;window.scrollTo({top:y,behavior:'smooth'});var s=el.querySelector('summary');if(s)s.focus({preventScroll:true})},30)}
@@ -238,20 +239,21 @@ function renderRing(box,pct,exact,label,small){if(!box)return;pct=Math.max(0,Mat
   var arc=box.querySelector('.rarc');requestAnimationFrame(function(){arc.style.strokeDashoffset=off.toFixed(2)});box.dataset.ringPct=pct}
 var ARM_RE=/\b(arm|shoulder|elbow|wrist|hand|finger|thumb|forearm|humerus|ulnar|radial|median|upper extremity|carpal)\b/i,LEG_RE=/\b(leg|hip|knee|ankle|foot|feet|toe|thigh|femur|tibia|fibula|sciatic|lower extremity|plantar|achilles|hallux|pes planus|flatfoot)\b/i;
 function vaPart(c){var n=c.name||'',dc=+c.dc||0,side=/\bleft\b|\blt\b/i.test(n)?'L':/\bright\b|\brt\b/i.test(n)?'R':'';
-  var part=ARM_RE.test(n)?'arm':LEG_RE.test(n)?'leg':(dc>=5200&&dc<=5230)||(dc>=5300&&dc<=5309)?'arm':(dc>=5250&&dc<=5284)||(dc>=5310&&dc<=5312)?'leg':'';
+  var part=ARM_RE.test(n)?'arm':LEG_RE.test(n)?'leg':(dc>=5200&&dc<=5230)||(dc>=5300&&dc<=5309)?'arm':(dc>=5250&&dc<=5284)||(dc>=5310&&dc<=5318)?'leg':'';
   return part&&side?{part:part,side:side}:null}
 function vaKey(c){return (c.dc||'')+'|'+(c.name||'').toLowerCase()}
 function preloadCalc(force){var v=S.vaData;if(!v)return 0;migrateCalc();var cs=S.calc;if(cs.vaOff&&!force)return 0;cs.vaOff=false;
-  var have={};cs.entries.forEach(function(e){if(e.va)have[e.va]=1});cs.vaSeen=cs.vaSeen||{};if(!force)Object.keys(cs.vaSeen).forEach(function(k){have[k]=1});var n=0;
-  (v.conditions||[]).forEach(function(c){if(c.percent===null||c.percent===undefined||+c.percent<=0||/not service/i.test(c.decision||''))return;var k=vaKey(c);if(have[k])return;
-    var pt=vaPart(c),e={name:c.name||(BYDC[c.dc]?BYDC[c.dc].n:''),pct:Math.min(100,Math.round(+c.percent/10)*10)||10,side:pt?pt.side:'',limb:!!pt,part:pt?pt.part:'',va:k};cs.entries.push(e);have[k]=1;cs.vaSeen[k]=1;n++});
+  var have={},done={};cs.entries.forEach(function(e){if(e.va)have[e.va]=1});cs.vaSeen=cs.vaSeen||{};if(!force)Object.keys(cs.vaSeen).forEach(function(k){have[k]=1});var n=0;
+  (v.conditions||[]).forEach(function(c){if(c.percent===null||c.percent===undefined||+c.percent<=0||/not service/i.test(c.decision||''))return;var k=vaKey(c),pct=Math.min(100,Math.round(+c.percent/10)*10)||10;
+    if(have[k]){if(force&&!done[k])cs.entries.forEach(function(e){if(e.va===k&&e.pct!==pct){e.pct=pct;n++}});done[k]=1;return}done[k]=1; // already loaded: follow VA's new percent
+    var pt=vaPart(c),e={name:c.name||(BYDC[c.dc]?BYDC[c.dc].n:''),pct:pct,side:pt?pt.side:'',limb:!!pt,part:pt?pt.part:'',va:k};cs.entries.push(e);have[k]=1;cs.vaSeen[k]=1;n++});
   var d=cs.deps,p=ensureProfile();if(n&&!d.spouse&&!d.kids&&!d.school&&!d.parents){if(p.f.marital==='Married')d.spouse=1;
-    (p.l.children||[]).forEach(function(ch){if(ch.status==='Under 18'||ch.status==='Stepchild'||ch.status==='Adopted')d.kids++;else if(ch.status==='18–23 and in school')d.school++})}
+    (p.l.children||[]).forEach(function(ch){if(ch.status==='Under 18'||ch.status==='Stepchild'||ch.status==='Adopted'||/^Seriously disabled/.test(ch.status||''))d.kids++;else if(ch.status==='18–23 and in school')d.school++})}
   if(n)cs.vaLoaded=v.pulledAt||'';return n}
 function renderCalcVA(){var b=$('calcVA');if(!b)return;var v=S.vaData;if(!v){b.innerHTML='';return}
   var when=v.pulledAt?new Date(v.pulledAt).toLocaleDateString():'';var loaded=S.calc.entries.some(function(e){return e.va});
   b.innerHTML='<div class="vanote">'+(loaded?'Loaded from your VA.gov data (pulled '+esc(when)+'). Check arm/leg sides for the bilateral factor; change anything that looks off.':'You have imported VA.gov ratings (pulled '+esc(when)+').')+' <button type="button" class="b alt sm" id="calcVAReload">Reload my VA ratings</button></div>'}
-document.addEventListener('click',function(e){if(e.target.id==='calcVAReload'){var n=preloadCalc(true);renderCalc();saveNow();$('calcVA').insertAdjacentHTML('beforeend','<p class="muted" id="calcVAMsg">'+(n?n+' VA rating'+(n>1?'s':'')+' added.':'Your VA ratings are already in the calculator.')+'</p>')}});
+document.addEventListener('click',function(e){if(e.target.id==='calcVAReload'){var n=preloadCalc(true);renderCalc();saveNow();$('calcVA').insertAdjacentHTML('beforeend','<p class="muted" id="calcVAMsg">'+(n?n+' VA rating'+(n>1?'s':'')+' added or updated.':'Your VA ratings are already in the calculator.')+'</p>')}});
 function renderHdrRing(){var b=$('hdrRing');if(!b)return;var r;try{r=vaCombined(S.calc.entries)}catch(e){r={rounded:0,exactStr:'0.00'}}
   var v=S.vaData,useVA=v&&v.combined!==null&&v.combined!==undefined,pct=useVA?+v.combined:r.rounded,ex=S.calc.entries.length?r.exactStr:'0.00';
   var src=useVA?'From VA.gov '+(v.pulledAt?fmtWhen(v.pulledAt):''):'From calculator';
@@ -282,7 +284,7 @@ $('rateLabel').textContent='Payment rates: VA '+RATES.year+'. Source: '+RATES.so
 /* ---------- profile ---------- */
 var BRANCHES=['Army','Navy','Air Force','Marine Corps','Space Force','Coast Guard','NOAA Commissioned Corps','U.S. Public Health Service'];
 var PSCHEMA=[
- {id:'personal',t:'Personal information',f:[['first','First name'],['middle','Middle name'],['last','Last name'],['suffix','Suffix','select',['','Jr.','Sr.','II','III','IV']],['otherNames','Other names used (e.g., maiden name)'],['dob','Date of birth','date'],['pob','Place of birth (city, state, country)'],['sex','Sex','select',['','Male','Female']],['ssn','Social Security number','secret'],['vaFile','VA file number (if different from SSN)'],['phone','Main phone','tel'],['phone2','Other phone','tel'],['email','Email','email'],['contactMethod','Best way to reach you','select',['','Phone','Text','Email','Mail']],['contactTime','Best time to reach you','select',['','Morning','Afternoon','Evening','Any time']]]},
+ {id:'personal',t:'Personal information',f:[['first','First name'],['middle','Middle name'],['last','Last name'],['suffix','Suffix','select',['','Jr.','Sr.','II','III','IV','V']],['otherNames','Other names used (e.g., maiden name)'],['dob','Date of birth','date'],['pob','Place of birth (city, state, country)'],['sex','Sex','select',['','Male','Female']],['ssn','Social Security number','secret'],['vaFile','VA file number (if different from SSN)'],['phone','Main phone','tel'],['phone2','Other phone','tel'],['email','Email','email'],['contactMethod','Best way to reach you','select',['','Phone','Text','Email','Mail']],['contactTime','Best time to reach you','select',['','Morning','Afternoon','Evening','Any time']]]},
  {id:'address',t:'Address',f:[['mStreet','Mailing street address'],['mApt','Apt/Unit'],['mCity','City'],['mState','State'],['mZip','ZIP code'],['mCountry','Country'],['sameAddr','My home (physical) address is the same as my mailing address','check'],['pStreet','Home street address','text',null,'phys'],['pApt','Apt/Unit','text',null,'phys'],['pCity','City','text',null,'phys'],['pState','State','text',null,'phys'],['pZip','ZIP code','text',null,'phys'],['homeless','Are you homeless or at risk of becoming homeless?','select',['','No','Yes, I am homeless','Yes, I am at risk of becoming homeless']],['homelessDetail','If yes, describe your living situation and a contact person','textarea']]},
  {id:'service',t:'Military service',f:[['branch','Branch','select',['']. concat(BRANCHES)],['component','Component','select',['','Active duty','Reserve','National Guard']],['serviceNum','Service number (if different from SSN)'],['rank','Rank / pay grade at separation'],['mos','Job: MOS / rating / AFSC'],['units','Units and duty stations','textarea'],['pow','Were you ever a prisoner of war (POW)?','select',['','No','Yes']],['powDates','If POW: dates and place'],['exposures','Exposures (check all that apply)','checks',['Burn pits / airborne hazards (PACT Act)','Agent Orange / herbicides','Gulf War illness / Southwest Asia','Radiation','Camp Lejeune contaminated water','Military sexual trauma (MST)','Other toxic exposure']],['exposureDetail','Exposure details (where, when)','textarea']],
   l:[{k:'periods',t:'Service periods',add:'+ Add another service period',f:[['branch','Branch','select',['']. concat(BRANCHES)],['component','Component','select',['','Active duty','Reserve','National Guard']],['entry','Entry date','date'],['sep','Separation date','date'],['discharge','Character of discharge','select',['','Honorable','General (under honorable conditions)','Other than honorable','Bad conduct','Dishonorable','Uncharacterized','Still serving']],['sepType','Separation type / reason','select',['','Completion of service (ETS)','Retirement','Medical separation','Medical retirement','Early release','Still serving','Other']]]},
@@ -479,13 +481,14 @@ function edPrefill(items){var P=(S.profile&&S.profile.f)||{},used={},n=0,dig=Str
    [/zip.*last (4|four)/i,'zip4',zip.slice(5,9)],[/zip/i,'zip5',zip.slice(0,5)]];
   var skip=/marriage|spouse|student|child|witness|employer|seller|insurance|former|parent|school|previous|preparer|representative|alternate|international|foreign|signed|evening|cell/i;
   items.forEach(function(it){if(it.kind!=='text'||it.ssn||it.ro||it.val)return;var lab=it.label||'';if(skip.test(lab)||(/claimant/i.test(lab)&&!/veteran/i.test(lab)))return;
-    if(/e-?mail/i.test(lab)){var em=String(P.email||'');if(!em)return;if(!used.email){used.email=1;it.val=it.max?em.slice(0,it.max):em;used.emailRest=it.max?em.slice(it.max):'';n++}else if(used.emailRest){it.val=used.emailRest.slice(0,it.max||200);used.emailRest='';n++}return}
-    for(var i=0;i<R.length;i++){var r=R[i];if(!r[0].test(lab)||(r[3]&&!r[3](it)))continue;if(used[r[1]]||!r[2])break;var v=String(r[2]);if(it.max&&v.length>it.max)v=v.slice(0,it.max);it.val=v;it.pk=r[1];used[r[1]]=1;n++;break}});
+    if(/e-?mail/i.test(lab)){var em=String(P.email||'');if(!em)return;if(!used.email){used.email=it;it.val=it.max?em.slice(0,it.max):em;used.emailRest=it.max?em.slice(it.max):'';n++}else if(used.emailRest){it.val=used.emailRest.slice(0,it.max||200);used.emailRest='';n++}return}
+    for(var i=0;i<R.length;i++){var r=R[i];if(!r[0].test(lab)||(r[3]&&!r[3](it)))continue;if(used[r[1]]||!r[2])break;var v=String(r[2]);if(it.max&&v.length>it.max){if(r[1]==='state'||r[1]==='country')break;v=v.slice(0,it.max)}it.val=v;it.pk=r[1];used[r[1]]=1;n++;break}});
+  if(used.emailRest){used.email.val='';n--} // does not fit on this form: leave it blank rather than enter a cut-off address
   if(!(used.ph1&&used.ph2&&used.ph3))items.forEach(function(it){if(/^ph[123]$/.test(it.pk||'')){it.val='';n--}});
   return n}
 async function openEditor(cid,did){var hit=cdFind(cid,did);if(!hit)return;var fn=CODEFORM[hit.d.code];if(!fn)return;
   if(IS_POPUP){openWindow({tab:'claims',label:'Fill out in app',cdedit:[cid,did]});return}
-  var m=$('edModal');m.hidden=false;ED={cid:cid,did:did,fn:fn};EDRET=document.activeElement;$('edTitle').textContent='VA Form '+fn+': '+VAFORM[fn].t;$('edBody').innerHTML='<p>Loading the form…</p>';$('edMsg').textContent='';$('edSave').disabled=true;
+  var m=$('edModal');m.hidden=false;var me=ED={cid:cid,did:did,fn:fn};EDRET=document.activeElement;$('edTitle').textContent='VA Form '+fn+': '+VAFORM[fn].t;$('edBody').innerHTML='<p>Loading the form…</p>';$('edMsg').textContent='';$('edSave').disabled=true;
   setTimeout(function(){$('edClose').focus()},0);
   try{var P=await loadPdfLib(),f=cdFile(hit.d),saved=!!(f&&f.form),bytes=saved?(await readFile(f.id)).buf:await getBlank(fn);
     var pdf=await P.PDFDocument.load(bytes,{ignoreEncryption:true}),form=pdf.getForm(),pages=pdf.getPages(),pmap=new Map();
@@ -496,13 +499,14 @@ async function openEditor(cid,did){var hit=cdFind(cid,did);if(!hit)return;var fn
       else if(fl instanceof P.PDFRadioGroup){it.kind='radio';it.opts=fl.getOptions();it.val=fl.getSelected()||''}
       else if(fl instanceof P.PDFDropdown||fl instanceof P.PDFOptionList){it.kind='drop';it.opts=fl.getOptions();it.val=(fl.getSelected()||[])[0]||''}
       else if(fl instanceof P.PDFSignature){it.kind='sig'}else return;if(it.ro&&it.kind!=='sig')return;items.push(it)});
+    if(ED!==me)return; // closed, or another form was opened, while this one was loading
     var pre=saved?0:edPrefill(items);ED.pdf=pdf;ED.form=form;ED.items=items;ED.P=P;ED.saved=saved;
     var byPg={};items.forEach(function(it){(byPg[it.page]=byPg[it.page]||[]).push(it)});
     $('edBody').innerHTML='<p class="muted">'+(saved?'Your saved copy is loaded.':'A brand-new blank official form (rev. '+VAFORM[fn].rev+').'+(pre?' '+pre+' boxes were filled in from your Profile. Check them.':''))+' Your SSN is never filled in for you. If you type it, it is saved in this PDF on this device and in your backups.</p>'+
      '<p><button class="b alt sm" data-cdhow="'+fn+'">How to fill it out</button></p>'+
      Object.keys(byPg).map(function(pg,j){return '<details class="edpg"'+(j===0?' open':'')+'><summary>Page '+(+pg+1)+' ('+byPg[pg].length+' boxes)</summary>'+byPg[pg].map(edFieldHTML).join('')+'</details>'}).join('');
     $('edSave').disabled=false}
-  catch(err){$('edBody').innerHTML='<p class="err">Sorry: '+esc(err.message)+'</p><p><a href="'+VAPDF+VAFORM[fn].f+'" target="_blank" rel="noopener">Open the official blank PDF on VA.gov</a></p>'}}
+  catch(err){if(ED!==me)return;$('edBody').innerHTML='<p class="err">Sorry: '+esc(err.message)+'</p><p><a href="'+VAPDF+VAFORM[fn].f+'" target="_blank" rel="noopener">Open the official blank PDF on VA.gov</a></p>'}}
 var EDRET=null;
 function edFieldHTML(it){var id='edf'+it.i,lab=esc(it.label.length>160?it.label.slice(0,157)+'…':it.label),t=' title="'+esc(it.label)+'"';
   if(it.kind==='sig')return '<div class="edf"><span class="muted">✍ '+lab+': sign by hand after printing.</span></div>';
@@ -665,7 +669,9 @@ async function mirrorAll(full){if(DIRSTATE!=='ok'||!DIR)return;if(mirBusy){sched
     var used={};S.docs.forEach(function(d){if(d.mpath&&d.mpath.indexOf('Documents/'+catFolder(d.cat)+'/')===0)used[d.mpath.toLowerCase()]=d.id});
     for(var i=0;i<S.docs.length;i++){var d=S.docs[i],base=safeName(d.name),m=base.match(/^(.*?)(\.[^.]*)?$/),n=1,want='Documents/'+catFolder(d.cat)+'/'+base;
       while(used[want.toLowerCase()]&&used[want.toLowerCase()]!==d.id){n++;want='Documents/'+catFolder(d.cat)+'/'+m[1]+' ('+n+')'+(m[2]||'')}
-      if(d.mpath!==want||(full&&!(await existsAt(DIR,want)))){var r=await readFile(d.id);await writeTo(DIR,want,r.buf);if(d.mpath&&d.mpath!==want){delete used[d.mpath.toLowerCase()];await removeAt(DIR,d.mpath)}d.mpath=want;used[want.toLowerCase()]=d.id}}
+      if(d.mpath!==want||d.mhash!==d.hash||(full&&!(await existsAt(DIR,want)))){var hs=d.hash,r=await readFile(d.id),was=d.mpath,sameFile=was&&was!==want&&was.toLowerCase()===want.toLowerCase();
+        if(sameFile)await removeAt(DIR,was); // only upper/lower case changed: on Windows and Mac this is one file, so remove it before writing, not after
+        await writeTo(DIR,want,r.buf);if(was&&was!==want&&!sameFile){delete used[was.toLowerCase()];await removeAt(DIR,was)}d.mpath=want;d.mhash=hs;used[want.toLowerCase()]=d.id}}
     await writeTo(DIR,'va-to-z-data.json',mirrorJSON());S.dirLast=new Date().toISOString();
     try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(DB)idbPut('kv','state',JSON.stringify(S)).catch(function(){})}
   catch(e){if(e&&(e.name==='NotAllowedError'||e.name==='SecurityError')){DIRSTATE='needs'}else{S.dirErr=e.message||String(e);DIRSTATE='error'}}
@@ -673,10 +679,10 @@ async function mirrorAll(full){if(DIRSTATE!=='ok'||!DIR)return;if(mirBusy){sched
 async function restoreFromFolder(){var msg=$('restoreMsg');try{var root=DIR;if(!root||DIRSTATE!=='ok'){root=await window.showDirectoryPicker({id:'vatoz',startIn:'documents',mode:'read'})}
     var fh=await root.getFileHandle('va-to-z-data.json');var o=JSON.parse(await (await fh.getFile()).text());var d=o.data;if(!d||!d.claims||!d.calc)throw new Error('va-to-z-data.json is not VA to Z data.');
     var docs=Array.isArray(d.docs)?d.docs:[];if(!confirm('Restore from the save folder ('+Object.keys(d.claims).length+' claims, '+docs.length+' documents)?\n\nThis REPLACES everything in the app on this device now.'))return;
-    msg.textContent='Restoring…';var bad=[],files=[];
-    for(var i=0;i<docs.length;i++){var x=docs[i];try{var p=await getPath(root,(x.mpath||'').split('/'),false);var f=await (await p.dir.getFileHandle(p.name)).getFile();var buf=await f.arrayBuffer();if(x.hash){var h=await sha(buf);if(h&&h!==x.hash)throw new Error('hash mismatch')}files.push([x,buf])}catch(e){bad.push(x.name)}}
+    msg.textContent='Restoring…';var bad=[],badId={},files=[];
+    for(var i=0;i<docs.length;i++){var x=docs[i];try{var p=await getPath(root,(x.mpath||'').split('/'),false);var f=await (await p.dir.getFileHandle(p.name)).getFile();var buf=await f.arrayBuffer();if(x.hash){var h=await sha(buf);if(h&&h!==x.hash)throw new Error('hash mismatch')}files.push([x,buf])}catch(e){bad.push(x.name);badId[x.id]=1}}
     await idbClear('files').catch(function(){});for(var j=0;j<files.length;j++){var r=await storeFile(files[j][0].id,files[j][1],files[j][0].type);files[j][0].stored=r.stored;files[j][0].gz=r.gz}
-    d.docs=docs.filter(function(x){return bad.indexOf(x.name)<0});S=Object.assign(blankState(),d);S.tab='tools';saveNow();init();
+    d.docs=docs.filter(function(x){return !badId[x.id]});S=Object.assign(blankState(),d);S.tab='tools';saveNow();init();
     $('restoreMsg').innerHTML='<div class="okbox">✓ Restored from save folder: '+Object.keys(S.claims).length+' claims, '+S.docs.length+' documents.'+(bad.length?' Could not restore: '+esc(bad.join(', ')):'')+'</div>'}
   catch(e){if(e&&e.name==='AbortError')return;msg.innerHTML='<span class="err">Restore from folder failed: '+esc(e.message||e)+'</span>'}}
 
@@ -699,7 +705,8 @@ function tc(s){return s&&s===s.toUpperCase()?s.toLowerCase().replace(/(^|[\s'-])
 function isoDate(s){return /^\d{4}-\d{2}-\d{2}/.test(s)?s.slice(0,10):''}
 function mapBranch(b){b=(b||'').toLowerCase();for(var i=0;i<BRANCHES.length;i++)if(BRANCHES[i].toLowerCase()===b||b.indexOf(BRANCHES[i].toLowerCase())>=0)return BRANCHES[i];return ''}
 function mapComp(c){c=(c||'').toUpperCase();return c==='A'||/ACTIVE/.test(c)?'Active duty':c==='V'||c==='R'||/RESERVE/.test(c)?'Reserve':c==='N'||/GUARD/.test(c)?'National Guard':''}
-function mapDis(d){var t=(d||'').toLowerCase();if(/dishonorable/.test(t))return 'Dishonorable';if(/other than/.test(t))return 'Other than honorable';if(/general|under honorable/.test(t))return 'General (under honorable conditions)';if(/bad conduct/.test(t))return 'Bad conduct';if(/uncharacterized/.test(t))return 'Uncharacterized';if(/^honorable$/.test(t))return 'Honorable';return ''}
+var DISCODE={a:'Honorable',b:'General (under honorable conditions)',d:'Bad conduct',e:'Other than honorable',f:'Dishonorable'}; // DoD character-of-discharge codes, as VA.gov sends them
+function mapDis(d){var t=(d||'').trim().toLowerCase();if(DISCODE[t])return DISCODE[t];if(/dishonorable/.test(t))return 'Dishonorable';if(/other than/.test(t))return 'Other than honorable';if(/general|under honorable/.test(t))return 'General (under honorable conditions)';if(/bad conduct/.test(t))return 'Bad conduct';if(/uncharacterized/.test(t))return 'Uncharacterized';if(/^honorable$/.test(t))return 'Honorable';return ''}
 function syncItems(v){var p=ensureProfile(),f=p.f,it=[],P=v.profile;
   function add(k,label,val){if(!val)return;var cur=f[k]||'';if(cur===val)return;it.push({g:'Profile',kind:'f',k:k,label:label,val:val,cur:cur,on:!cur})}
   add('first','First name',P.first);add('middle','Middle name',P.middle);add('last','Last name',P.last);
@@ -712,9 +719,9 @@ function syncItems(v){var p=ensureProfile(),f=p.f,it=[],P=v.profile;
   if(v.combined!==null)add('rating','Current VA combined rating',v.combined+'%');
   v.service.forEach(function(s,i){var row={branch:mapBranch(s.branch),component:mapComp(s.component),entry:isoDate(s.begin),sep:isoDate(s.end),discharge:mapDis(s.discharge)};
     var dup=p.l.periods.some(function(x){return x.entry&&x.entry===row.entry&&(!row.branch||x.branch===row.branch)});if(dup)return;
-    it.push({g:'Service history',kind:'per',row:row,label:[s.branch||'Service',row.entry&&('from '+row.entry),row.sep&&('to '+row.sep),s.discharge&&('discharge: '+s.discharge)].filter(Boolean).join(' '),on:true})});
-  var have={};S.order.forEach(function(id){var c=S.claims[id];if(c){if(c.dc)have['dc'+c.dc]=1;if(c.vaId)have['va'+c.vaId]=1}});
-  v.conditions.forEach(function(c){if(/not service/i.test(c.decision||''))return;if(c.dc&&have['dc'+c.dc])return;var known=c.dc&&BYDC[c.dc];
+    it.push({g:'Service history',kind:'per',row:row,label:[s.branch||'Service',row.entry&&('from '+row.entry),row.sep&&('to '+row.sep),s.discharge&&('discharge: '+(row.discharge||s.discharge))].filter(Boolean).join(' '),on:true})});
+  var have={};S.order.forEach(function(id){var c=S.claims[id];if(c){if(c.dc)have['dc'+c.dc]=1;else if(c.fromVA&&!c.vaId)have['nm'+(c.name||'').toLowerCase()]=1;if(c.vaId)have['va'+c.vaId]=1}});
+  v.conditions.forEach(function(c){if(/not service/i.test(c.decision||''))return;if(c.dc?have['dc'+c.dc]:have['nm'+c.name.toLowerCase()])return;var known=c.dc&&BYDC[c.dc];
     it.push({g:'Rated conditions → My Claims',kind:'cond',c:c,label:(c.name||(known?known.n:'Condition'))+(c.dc?' (DC '+c.dc+')':'')+(c.percent!==null?' — '+c.percent+'%':'')+(c.effective?' since '+isoDate(c.effective):''),on:true})});
   var rated=v.conditions.filter(function(c){return c.percent!==null&&!/not service/i.test(c.decision||'')});
   if(rated.length)it.push({g:'Calculator',kind:'calc',label:'Load these '+rated.length+' VA rating'+(rated.length>1?'s':'')+' into the Calculator (no duplicates; your own entries stay)',on:true});
@@ -773,7 +780,8 @@ function applyIntent(){var m=/[#&]intent=([^&]+)/.exec(location.hash);if(!m)retu
   if(tgt){tgt.classList.add('hl-flash');setTimeout(function(){tgt.scrollIntoView({block:'center'})},60)}}
 window.addEventListener('hashchange',function(){try{applyIntent()}catch(e){}});
 // keep popup and window in step: if the other one saved newer data, load it
-window.addEventListener('storage',function(e){if(e.key!==KEY||!e.newValue)return;try{var d=JSON.parse(e.newValue);if(d._savedAt&&(!S._savedAt||d._savedAt>S._savedAt)){var tb=S.tab;S=Object.assign(blankState(),d);S.tab=tb;init()}}catch(x){}});
+window.addEventListener('storage',function(e){if(e.key!==KEY||!e.newValue)return;try{var d=JSON.parse(e.newValue);if(d._savedAt&&(!S._savedAt||d._savedAt>S._savedAt)){var tb=S.tab,at=d._savedAt;d.tab=tb;d._savedAt=S._savedAt;if(JSON.stringify(d)===JSON.stringify(S)){S._savedAt=at;return}
+  clearTimeout(saveT);S=Object.assign(blankState(),d);S._savedAt=at;ADOPTING=true;try{init()}finally{ADOPTING=false}setInd('All changes saved')}}catch(x){}});
 
 /* ---------- donate ---------- */
 function openDonate(){var a=$('donAction'),u=(DONATE_URL||'').trim();
@@ -823,7 +831,7 @@ var CS_PENDING={};
 function fetchClaim(id){if(!canPullClaims()){$('csMsg').innerHTML='<div class="warn">Getting full claim details needs the <b>VA to Z Sync</b> extension (desktop Chrome or Edge). See Tools → Sync VA Data to install it, or use the all-in-one VA to Z extension.</div>';return}
   $('csMsg').innerHTML='<p class="muted">Reading claim #'+esc(id)+' from VA.gov…</p>';
   var done=function(r){delete CS_PENDING[id];if(!r||!r.ok){$('csMsg').innerHTML='<span class="err">'+(r&&r.error==='not-logged-in'?'You don\'t seem to be signed in to VA.gov. Sign in there, then press Refresh.':'Could not read this claim'+(r&&r.error?' ('+esc(r.error)+')':'')+'.')+'</span>';return}
-    try{var a=r.data&&r.data.attributes;if(!a||typeof a!=='object')throw 0;claimSnapshot(id,r);$('csMsg').innerHTML='<div class="okbox">✓ Claim details updated.</div>'}catch(e){$('csMsg').innerHTML='<span class="err">VA.gov sent something unexpected.</span>'}
+    try{var a=r.data&&r.data.attributes;if(!a||typeof a!=='object')throw 0;claimSnapshot(id,r);$('csMsg').innerHTML='<div class="okbox">✓ Claim details updated.</div>'}catch(e){$('csMsg').innerHTML='<span class="err">VA.gov sent something unexpected.</span>';return}
     if(CS_VIEW===id)renderClaimDetail(id);else renderStatus()};
   CS_PENDING[id]=done;
   if(IS_EXT)chrome.runtime.sendMessage({type:'VATOZ_PULL_CLAIM',id:id}).then(done,function(e){done({ok:false,error:e.message})});
@@ -854,7 +862,7 @@ function renderClaimDetail(id){var box=$('csBody'),c=((S.vaClaims&&S.vaClaims.li
     '<h3>Letters and flags</h3><div class="csfacts"><div><span>Decision letter sent</span><b>'+fl(a.decisionLetterSent)+'</b></div><div><span>Development letter sent</span><b>'+fl(a.developmentLetterSent)+'</b></div><div><span>5103 waiver submitted</span><b>'+fl(a.evidenceWaiverSubmitted5103)+'</b></div><div><span>Documents needed</span><b>'+fl(a.documentsNeeded)+'</b></div></div></div>';
   h+='<details class="card" id="csRaw"><summary><b>All data from VA.gov (nothing hidden)</b></summary><pre class="csraw">'+esc(JSON.stringify(d.data,null,2))+'</pre></details>';
   box.innerHTML=h}
-document.addEventListener('click',function(e){var b=e.target.closest('[data-cs]');if(b){CS_VIEW=b.dataset.cs;renderStatus();window.scrollTo(0,0);if(!csDetail(CS_VIEW))fetchClaim(CS_VIEW);return}
+document.addEventListener('click',function(e){var b=e.target.closest('[data-cs]');if(b){CS_VIEW=b.dataset.cs;renderStatus();window.scrollTo(0,0);if(!csDetail(CS_VIEW)&&!CS_PENDING[CS_VIEW])fetchClaim(CS_VIEW);return}
   if(e.target.id==='csBack'){CS_VIEW=null;$('csMsg').innerHTML='';renderStatus()}else if(e.target.id==='csRefresh')fetchClaim(e.target.dataset.id)
   else if(e.target.id==='csPull'&&$('extPull'))$('extPull').click()});
 var EXT_BRIDGE=false;
@@ -1089,8 +1097,9 @@ async function runAudit(){var c=S.claims[S.current];if(!c||AUDIT_BUSY)return;var
   if(!aiOn()){out.innerHTML='<p class="err">AI is off. Add your xAI API key in Setup, then try again.</p>';return}
   if(!c.auditReady)return;AUDIT_BUSY=true;$('auditBtn').disabled=true;$('auditBtn').textContent='Auditing…';out.innerHTML='<p class="muted">Auditing your claim. This can take a minute…</p>';
   try{var t=await callGrok([{role:'system',content:AUDIT_SYS},{role:'user',content:auditUserMsg(c)}]);if(!t||!String(t).trim())throw new Error('The AI returned an empty answer.');
-    c.audit={at:new Date().toISOString(),text:String(t),model:S.model||'grok-4.7'};saveNow();AUDIT_BUSY=false;if(S.claims[S.current]===c){$('auditOut').innerHTML=auditPanel(c.audit);var b=$('auditBtn');b.textContent='Audit This Claim';b.disabled=false}}
-  catch(e){AUDIT_BUSY=false;if(S.claims[S.current]===c){$('auditOut').innerHTML='<div class="err">Could not run the audit: '+esc(e.message)+'<br><span class="muted">Check your xAI key, model name, credits, and internet connection in Setup.</span></div>'+(c.audit?auditPanel(c.audit):'');var b2=$('auditBtn');b2.textContent='Audit This Claim';b2.disabled=!(aiOn()&&c.auditReady)}}}
+    c.audit={at:new Date().toISOString(),text:String(t),model:S.model||'grok-4.7'};saveNow();AUDIT_BUSY=false;if(S.claims[S.current]===c){$('auditOut').innerHTML=auditPanel(c.audit)}auditBtnReset()}
+  catch(e){AUDIT_BUSY=false;if(S.claims[S.current]===c){$('auditOut').innerHTML='<div class="err">Could not run the audit: '+esc(e.message)+'<br><span class="muted">Check your xAI key, model name, credits, and internet connection in Setup.</span></div>'+(c.audit?auditPanel(c.audit):'')}auditBtnReset()}}
+function auditBtnReset(){var b=$('auditBtn'),c=S.claims[S.current];if(b&&c){b.textContent='Audit This Claim';b.disabled=!(aiOn()&&c.auditReady)}} // whichever claim is on screen now
 $('claimView').addEventListener('change',function(ev){var t=ev.target;if(t.id!=='auditReady')return;var c=S.claims[S.current];if(!c)return;c.auditReady=t.checked;save();$('auditBtn').disabled=!(aiOn()&&t.checked)||AUDIT_BUSY});
 $('claimView').addEventListener('click',function(ev){var t=ev.target.closest('button');if(!t)return;var c=S.claims[S.current];
   if(t.id==='auditBtn')runAudit();
@@ -1206,7 +1215,9 @@ async function cloudUpload(keepalive){var body=await buildCloudPayload();if(CLOU
   var r=await gfetch(url,opt);var j=await r.json();CLOUD.fileId=j.id||CLOUD.fileId;return j}
 function cloudMark(when){S.cloud=S.cloud||{};S.cloud.lastBackup=when;CLOUD.quiet=true;try{saveNow()}finally{CLOUD.quiet=false}}
 async function cloudBackupNow(why,keepalive){if(!cloudSigned()||CLOUD.busy)return false;clearTimeout(CLOUD.timer);CLOUD.busy=true;CLOUD.dirty=false;renderCloud();
-  try{var j=await cloudUpload(keepalive);cloudMark(j.modifiedTime||new Date().toISOString());CLOUD.busy=false;renderCloud();return true}
+  try{var j=await cloudUpload(keepalive);if(!cloudSigned())return CLOUD.busy=false;cloudMark(j.modifiedTime||new Date().toISOString());CLOUD.busy=false;renderCloud();
+    if(CLOUD.dirty)CLOUD.timer=setTimeout(function(){cloudBackupNow('auto')},CLOUD_DEBOUNCE); // something changed while this upload was running
+    return true}
   catch(e){CLOUD.busy=false;CLOUD.dirty=true;renderCloud();if(why==='manual')throw e;return false}}
 // called from saveNow(): debounce an automatic backup after any change
 function cloudOnSave(){if(CLOUD.quiet||!cloudOn()||!cloudPref().on)return;CLOUD.dirty=true;if(!cloudSigned())return;clearTimeout(CLOUD.timer);CLOUD.timer=setTimeout(function(){cloudBackupNow('auto')},CLOUD_DEBOUNCE)}
@@ -1241,23 +1252,25 @@ if($('tool-cloud')){
   $('cloudSSN').onchange=function(){S.cloud=S.cloud||{};S.cloud.incSSN=this.checked;save()};
   ['gsIn','cloudIn','cloudHdr'].forEach(function(id){var e=$(id);if(e)e.onclick=function(){if(!cloudOn()||cloudSigned())return;if(IS_POPUP){openWindow({tab:'tools',label:'Sign in with Google'});return}cloudMsg('<p class="muted">Opening Google sign-in…</p>');cloudConnect(true)}});
   $('cloudUp').onclick=async function(){if(!cloudSigned())return renderCloud();cloudMsg('<p class="muted">Backing up to Google Drive…</p>');
-    try{await cloudBackupNow('manual');cloudMsg('<div class="okbox">✓ Backed up to your Google Drive ('+(S.cloud.incSSN?'SSNs included':'SSNs left out')+').</div>')}catch(e){cloudMsg('<span class="err">Backup failed: '+esc(e.message)+'</span>')}};
+    try{if(!await cloudBackupNow('manual'))return cloudMsg('<p class="muted">A backup is already running. Try again in a moment.</p>');cloudMsg('<div class="okbox">✓ Backed up to your Google Drive ('+(S.cloud.incSSN?'SSNs included':'SSNs left out')+').</div>')}catch(e){cloudMsg('<span class="err">Backup failed: '+esc(e.message)+'</span>')}};
   $('cloudRestore').onclick=async function(){if(!cloudSigned())return renderCloud();cloudMsg('<p class="muted">Looking for your backup in Google Drive…</p>');
     try{var f=await cloudFind();if(!f)return cloudMsg('<p>No Google backup found yet.</p>');var ok=await cloudRestoreFile(f,true);
       cloudMsg(ok?'<div class="okbox">✓ Restored from your Google Drive backup (saved '+esc(new Date(f.modifiedTime).toLocaleString())+').</div>':'<p class="muted">Restore canceled. Nothing changed.</p>')}
     catch(e){cloudMsg('<span class="err">Restore failed: '+esc(e.message)+'</span>')}};
-  $('cloudOut').onclick=function(){var t=CLOUD.token;CLOUD.token=null;CLOUD.fileId=null;CLOUD.state='off';clearTimeout(CLOUD.timer);clearTimeout(CLOUD.refreshT);setCloudPref(null);if(S.cloud){delete S.cloud.linked}
-    try{if(EXT_CLOUD&&t){chrome.identity.removeCachedAuthToken({token:t},function(){});fetch('https://oauth2.googleapis.com/revoke?token='+encodeURIComponent(t),{method:'POST'}).catch(function(){})}else if(t&&window.google&&google.accounts&&google.accounts.oauth2)google.accounts.oauth2.revoke(t,function(){})}catch(e){}renderCloud();cloudMsg('<p class="muted">Google backup is off on this device. Your last backup is still in your Drive.</p>')};
+  $('cloudOut').onclick=cloudTurnOff;
   renderCloud()}
+function cloudTurnOff(){var t=CLOUD.token;CLOUD.dirty=false;CLOUD.token=null;CLOUD.fileId=null;CLOUD.state='off';clearTimeout(CLOUD.timer);clearTimeout(CLOUD.refreshT);setCloudPref(null);if(S.cloud){delete S.cloud.linked}
+    try{if(EXT_CLOUD&&t){chrome.identity.removeCachedAuthToken({token:t},function(){});fetch('https://oauth2.googleapis.com/revoke?token='+encodeURIComponent(t),{method:'POST'}).catch(function(){})}else if(t&&window.google&&google.accounts&&google.accounts.oauth2)google.accounts.oauth2.revoke(t,function(){})}catch(e){}renderCloud();cloudMsg('<p class="muted">Google backup is off on this device. Your last backup is still in your Drive.</p>')}
 function wireRestore(inputId,msgId,tabAfter){$(inputId).onchange=function(){var f=this.files[0];if(!f)return;this.value='';$(msgId).innerHTML='<p class="muted">Checking backup…</p>';
   f.arrayBuffer().then(async function(buf){var u=new Uint8Array(buf),text;
     if(u[0]===0x1f&&u[1]===0x8b){if(!CAN_GZ)throw new Error('This browser can\'t open compressed (.vaz) backups. Try Chrome, Edge, or a current Safari.');text=new TextDecoder().decode(await gzip(buf,false))}else text=new TextDecoder().decode(buf);
     var r=await restoreFrom(text,msgId,tabAfter);if(r===false)$(msgId).innerHTML=''}).catch(function(e){$(msgId).innerHTML='<span class="err">Restore failed: '+esc(e.message)+'</span>'})}}
 wireRestore('imp','restoreMsg','tools');wireRestore('imp2','restoreMsg2','tools');
-$('clr').onclick=async function(){if(!confirm('Erase ALL data from this device: API key, profile, calculator, claims, notes, chats, and documents?\n\nThis cannot be undone. Download a backup first if you want to keep it. (Files already in a save folder on your computer are not deleted.)'))return;
+$('clr').onclick=async function(){if(!confirm('Erase ALL data from this device: API key, profile, calculator, claims, notes, chats, and documents?\n\nThis cannot be undone. Download a backup first if you want to keep it. (Google backup is turned off on this device, but your last backup stays in your Google Drive. Files already in a save folder on your computer are not deleted.)'))return;
+  cloudTurnOff(); // first, so the empty app is never uploaded over the Google backup
   try{localStorage.removeItem(KEY)}catch(e){}if(DB){await idbClear('files').catch(function(){});await idbClear('kv').catch(function(){})}DIR=null;DIRSTATE='none';
   S=blankState();S.tab='tools';init();saveNow();renderDir();alert('All data cleared.')};
 $('about').textContent='Regulation text: '+CFR.length+' diagnostic codes from 38 CFR Part 4 (eCFR, current as of October 19, 2026 (last amended August 27, 2026)), embedded word-for-word. Rating tables in the VA Disability Calculator (Tools): VA '+RATES.year+'. Some codes are rated under a shared formula, which is shown with the code. Hearing loss (6100) shows the § 4.85 text; the audiometric tables are on eCFR.';
 
-function init(){ensureProfile();renderWelcome();ensureDocs();medSplit();setTimeout(medNotice,0);renderProfile();renderDocs();$('apikey').value=S.apiKey||'';$('model').value=S.model||'grok-4.7';migrateCalc();preloadCalc(false);renderCalc();renderVARings();renderSyncLast();doSearch();renderClaims();showLastBackup();tab(S.tab||'setup');if(!storageOK)$('saveStatus').innerHTML='<span class="err">This browser is blocking local storage. Use <a href="#" data-go="tool-backup">Download Backup in Tools</a> to save your work.</span>';$('saveInd').innerHTML='<a href="#" data-go="tool-backup" style="color:#ffc72c">⚠ Not saved · Back up</a>'}
+function init(){ensureProfile();renderWelcome();ensureDocs();medSplit();setTimeout(medNotice,0);renderProfile();renderDocs();$('apikey').value=S.apiKey||'';$('model').value=S.model||'grok-4.7';migrateCalc();preloadCalc(false);renderCalc();renderVARings();renderSyncLast();doSearch();renderClaims();showLastBackup();tab(S.tab||'setup');if(!storageOK){$('saveStatus').innerHTML='<span class="err">This browser is blocking local storage. Use <a href="#" data-go="tool-backup">Download Backup in Tools</a> to save your work.</span>';$('saveInd').innerHTML='<a href="#" data-go="tool-backup" style="color:#ffc72c">⚠ Not saved · Back up</a>'}}
 boot();

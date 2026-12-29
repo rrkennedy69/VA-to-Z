@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "VA to Z Sync",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Reads your own info from VA.gov (while you are logged in) and sends it to the VA to Z app. Read-only. Never touches your password.",
   "icons": {
     "16": "icons/icon16.png",
